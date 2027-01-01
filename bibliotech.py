@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta
 
 DATA = os.environ.get("BIBLIOTECH_DATA", "data")
 TODAY = None
-debug = False
+DEBUG = False
 
 # Regles metier (voir README.md)
 LOAN_DAYS = {"book": 21, "dvd": 7, "magazine": 3}
@@ -66,94 +66,92 @@ def parse_loan(row):
     }
 
 
+def find_by_id(items, item_id):
+    """Premier element portant cet identifiant, ou None."""
+    return next((item for item in items if item["id"] == item_id), None)
+
+
 class Library:
 
     def __init__(self):
-        self.b = []
-        self.m = []
-        self.l = []
+        self.books = []
+        self.members = []
+        self.loans = []
         self.load()
 
     def load(self):
         """Charge les documents, les membres et les emprunts."""
-        self.b = [parse_book(row) for row in read_csv_rows("books.csv")]
-        self.m = [parse_member(row) for row in read_csv_rows("members.csv")]
-        self.l = [parse_loan(row) for row in read_csv_rows("loans.csv")]
-        if debug:
-            print("chargement ok", len(self.b), len(self.m), len(self.l))
+        self.books = [parse_book(row) for row in read_csv_rows("books.csv")]
+        self.members = [parse_member(row) for row in read_csv_rows("members.csv")]
+        self.loans = [parse_loan(row) for row in read_csv_rows("loans.csv")]
+        if DEBUG:
+            print("chargement ok", len(self.books), len(self.members), len(self.loans))
 
     def save(self):
         """Reecrit le fichier des emprunts."""
         with open(os.path.join(DATA, "loans.csv"), "w", encoding="utf-8") as f:
             f.write("id;member_id;book_id;start;due;returned;fee\n")
-            for x in self.l:
+            for x in self.loans:
                 fields = [x["id"], x["member"], x["book"], x["start"], x["due"]]
                 f.write(";".join([*fields, x["returned"], f"{x['fee']:.2f}"]) + "\n")
 
-    # t = "b" pour livre, "m" pour membre, "l" pour emprunt
-    def find(self, t, id):
-        if t == "b":
-            for x in self.b:
-                if x["id"] == id:
-                    return x
-        elif t == "m":
-            for x in self.m:
-                if x["id"] == id:
-                    return x
-        elif t == "l":
-            for x in self.l:
-                if x["id"] == id:
-                    return x
-        return None
+    def find_book(self, book_id):
+        return find_by_id(self.books, book_id)
 
-    def nb(self, mid):
+    def find_member(self, member_id):
+        return find_by_id(self.members, member_id)
+
+    def find_loan(self, loan_id):
+        return find_by_id(self.loans, loan_id)
+
+    def active_loan_count(self, mid):
         n = 0
-        for x in self.l:
+        for x in self.loans:
             if x["member"] == mid and x["returned"] == "":
                 n = n + 1
         return n
 
-    def dispo(self, bid):
-        bk = self.find("b", bid)
+    def available_copies(self, bid):
+        bk = self.find_book(bid)
         n = 0
-        for x in self.l:
+        for x in self.loans:
             if x["book"] == bid and x["returned"] == "":
                 n = n + 1
         return bk["copies"] - n
 
     # emprunter un document
-    def do_stuff(self, mid, bid):
-        mb = self.find("m", mid)
+    def borrow(self, mid, bid):
+        mb = self.find_member(mid)
         if mb is not None:
-            bk = self.find("b", bid)
+            bk = self.find_book(bid)
             if bk is not None:
                 if mb["active"]:
                     # verif retards
                     late = False
-                    for x in self.l:
+                    for x in self.loans:
                         if x["member"] == mid and x["returned"] == "":
                             if datetime.strptime(x["due"], "%Y-%m-%d").date() < get_today():
                                 late = True
                     if not late:
                         # verif nombre max
                         mx = MAX_LOANS.get(mb["type"], DEFAULT_MAX_LOANS)
-                        if self.nb(mid) < mx:
+                        if self.active_loan_count(mid) < mx:
                             deja = False
-                            for x in self.l:
+                            for x in self.loans:
                                 if x["member"] == mid and x["book"] == bid and x["returned"] == "":
                                     deja = True
                             if not deja:
-                                if self.dispo(bid) > 0:
+                                if self.available_copies(bid) > 0:
                                     # duree selon le type
                                     d = LOAN_DAYS.get(bk["kind"], DEFAULT_LOAN_DAYS)
                                     t = get_today()
                                     due = t + timedelta(days=d)
                                     mx2 = 0
-                                    for x in self.l:
+                                    for x in self.loans:
                                         if int(x["id"][1:]) > mx2:
                                             mx2 = int(x["id"][1:])
                                     new_id = "L" + str(mx2 + 1).zfill(3)
-                                    self.l.append({"id": new_id, "member": mid, "book": bid, "start": str(t), "due": str(due), "returned": "", "fee": 0})
+                                    self.loans.append({"id": new_id, "member": mid, "book": bid, "start": str(t), "due": str(due), "returned": "", "fee": 0})
                                     self.save()
                                     print("Emprunt " + new_id + " enregistre : " + bk["title"] + " pour " + mb["name"] + ", retour avant le " + str(due))
                                     return True
@@ -180,16 +178,16 @@ class Library:
             return False
 
     # retour d'un document
-    def ret(self, lid):
-        ln = self.find("l", lid)
+    def return_loan(self, lid):
+        ln = self.find_loan(lid)
         if ln is None:
             print("Erreur : emprunt inconnu")
             return
         if ln["returned"] != "":
             print("Erreur : emprunt deja rendu")
             return
-        bk = self.find("b", ln["book"])
-        mb = self.find("m", ln["member"])
+        bk = self.find_book(ln["book"])
+        mb = self.find_member(ln["member"])
         t = get_today()
         d = (t - datetime.strptime(ln["due"], "%Y-%m-%d").date()).days
         d = max(d, 0)
@@ -202,7 +200,7 @@ class Library:
     # liste des retards + envoi des rappels
     def overdue(self):
         tmp = []
-        for x in self.l:
+        for x in self.loans:
             if x["returned"] == "":
                 if datetime.strptime(x["due"], "%Y-%m-%d").date() < get_today():
                     tmp.append(x)
@@ -212,8 +210,8 @@ class Library:
         tmp.sort(key=lambda x: (x["due"], x["id"]))
         total = 0
         for x in tmp:
-            book = self.find("b", x["book"])
-            member = self.find("m", x["member"])
+            book = self.find_book(x["book"])
+            member = self.find_member(x["member"])
             nbj = (get_today() - datetime.strptime(x["due"], "%Y-%m-%d").date()).days
             p = late_fee(nbj, book, member)
             total = total + p
@@ -227,26 +225,26 @@ class Library:
         print("=== RAPPORT BIBLIOTECH ===")
         print("Date : " + str(get_today()))
         c = 0
-        for x in self.b:
+        for x in self.books:
             c = c + x["copies"]
-        print("Titres : " + str(len(self.b)) + " (" + str(c) + " exemplaires)")
+        print("Titres : " + str(len(self.books)) + " (" + str(c) + " exemplaires)")
         a = 0
-        for x in self.m:
+        for x in self.members:
             if x["active"]:
                 a = a + 1
-        print("Membres : " + str(len(self.m)) + " dont " + str(a) + " actifs")
+        print("Membres : " + str(len(self.members)) + " dont " + str(a) + " actifs")
         en_cours = 0
         en_retard = 0
         encaisse = 0
         a_payer = 0
-        for x in self.l:
+        for x in self.loans:
             if x["returned"] == "":
                 en_cours = en_cours + 1
                 due = datetime.strptime(x["due"], "%Y-%m-%d").date()
                 if due < get_today():
                     en_retard = en_retard + 1
-                    bk = self.find("b", x["book"])
-                    mb = self.find("m", x["member"])
+                    bk = self.find_book(x["book"])
+                    mb = self.find_member(x["member"])
                     j = (get_today() - due).days
                     a_payer = a_payer + late_fee(j, bk, mb)
             else:
@@ -255,13 +253,13 @@ class Library:
                 data2[x["book"]] = data2[x["book"]] + 1
             else:
                 data2[x["book"]] = 1
-        print("Emprunts : " + str(len(self.l)) + " au total, " + str(en_cours) + " en cours, " + str(en_retard) + " en retard")
+        print("Emprunts : " + str(len(self.loans)) + " au total, " + str(en_cours) + " en cours, " + str(en_retard) + " en retard")
         print("Penalites encaissees : " + "%.2f" % encaisse + " EUR")
         print("Penalites en attente : " + "%.2f" % a_payer + " EUR")
         # par type
         k = {}
-        for x in self.l:
-            bk = self.find("b", x["book"])
+        for x in self.loans:
+            bk = self.find_book(x["book"])
             if bk["kind"] in k:
                 k[bk["kind"]] += 1
             else:
@@ -271,7 +269,7 @@ class Library:
         # top 3
         lst = []
         for key in data2:
-            lst.append((-data2[key], self.find("b", key)["title"]))
+            lst.append((-data2[key], self.find_book(key)["title"]))
         lst.sort()
         print("Top " + str(TOP_BOOKS_COUNT) + " :")
         i = 0
@@ -284,9 +282,9 @@ class Library:
         f = open(fname, "w")
         f.write("loan_id" + sep + "member" + sep + "title" + sep + "start" + sep + "due" + sep + "returned" + sep + "days_late" + sep + "fee\n")
         n = 0
-        for x in self.l:
-            bk = self.find("b", x["book"])
-            mb = self.find("m", x["member"])
+        for x in self.loans:
+            bk = self.find_book(x["book"])
+            mb = self.find_member(x["member"])
             if x["returned"] != "":
                 end = datetime.strptime(x["returned"], "%Y-%m-%d").date()
             else:
@@ -324,28 +322,28 @@ def process(args):
         return 1
     cmd = args[0]
     if cmd == "list":
-        for x in lib.b:
-            n = lib.dispo(x["id"])
+        for x in lib.books:
+            n = lib.available_copies(x["id"])
             print(x["id"] + " | " + x["title"] + " | " + x["author"] + " | " + x["kind"] + " | " + str(n) + "/" + str(x["copies"]) + " disponible(s)")
     elif cmd == "members":
-        for x in lib.m:
+        for x in lib.members:
             if x["active"]:
                 s = "actif"
             else:
                 s = "inactif"
-            print(x["id"] + " | " + x["name"] + " | " + x["type"] + " | " + s + " | " + str(lib.nb(x["id"])) + " emprunt(s) en cours")
+            print(x["id"] + " | " + x["name"] + " | " + x["type"] + " | " + s + " | " + str(lib.active_loan_count(x["id"])) + " emprunt(s) en cours")
     elif cmd == "borrow":
         if len(args) < 3:
             print("Usage : borrow <id_membre> <id_document>")
             return 1
-        r = lib.do_stuff(args[1], args[2])
+        r = lib.borrow(args[1], args[2])
         if not r:
             return 2
     elif cmd == "return":
         if len(args) < 2:
             print("Usage : return <id_emprunt>")
             return 1
-        lib.ret(args[1])
+        lib.return_loan(args[1])
     elif cmd == "overdue":
         lib.overdue()
     elif cmd == "report":
@@ -368,6 +366,6 @@ if __name__ == "__main__":
         TODAY = datetime.strptime(a[i + 1], "%Y-%m-%d").date()
         a = a[:i] + a[i + 2:]
     if "--debug" in a:
-        debug = True
+        DEBUG = True
         a.remove("--debug")
     sys.exit(process(a))
