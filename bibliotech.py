@@ -10,6 +10,17 @@ DATA = os.environ.get("BIBLIOTECH_DATA", "data")
 TODAY = None
 debug = False
 
+# Regles metier (voir README.md)
+LOAN_DAYS = {"book": 21, "dvd": 7, "magazine": 3}
+DEFAULT_LOAN_DAYS = 21
+MAX_LOANS = {"standard": 3, "student": 5, "premium": 8}
+DEFAULT_MAX_LOANS = 3
+DAILY_FEE = {"book": 0.5, "dvd": 1.0, "magazine": 0.2}
+DEFAULT_DAILY_FEE = 0.5
+FEE_RATE = {"standard": 1, "student": 0.5, "premium": 0}
+DEFAULT_FEE_RATE = 1
+TOP_BOOKS_COUNT = 3
+
 
 class Library:
 
@@ -105,12 +116,7 @@ class Library:
                                 late = True
                     if not late:
                         # verif nombre max
-                        if mb["type"] == "student":
-                            mx = 5
-                        elif mb["type"] == "premium":
-                            mx = 8
-                        else:
-                            mx = 3
+                        mx = MAX_LOANS.get(mb["type"], DEFAULT_MAX_LOANS)
                         if self.nb(mid) < mx:
                             deja = False
                             for x in self.l:
@@ -119,14 +125,7 @@ class Library:
                             if not deja:
                                 if self.dispo(bid) > 0:
                                     # duree selon le type
-                                    if bk["kind"] == "book":
-                                        d = 21
-                                    elif bk["kind"] == "dvd":
-                                        d = 7
-                                    elif bk["kind"] == "magazine":
-                                        d = 3
-                                    else:
-                                        d = 21
+                                    d = LOAN_DAYS.get(bk["kind"], DEFAULT_LOAN_DAYS)
                                     t = get_today()
                                     due = t + timedelta(days=d)
                                     mx2 = 0
@@ -306,10 +305,10 @@ class Library:
         for key in data2:
             lst.append((-data2[key], self.find("b", key)["title"]))
         lst.sort()
-        print("Top 3 :")
+        print("Top " + str(TOP_BOOKS_COUNT) + " :")
         i = 0
         for x in lst:
-            if i < 3:
+            if i < TOP_BOOKS_COUNT:
                 print("  " + str(i + 1) + ". " + x[1] + " (" + str(-x[0]) + ")")
             i = i + 1
 
