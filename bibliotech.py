@@ -21,6 +21,18 @@ FEE_RATE = {"standard": 1, "student": 0.5, "premium": 0}
 DEFAULT_FEE_RATE = 1
 TOP_BOOKS_COUNT = 3
 
+DATE_FORMAT = "%Y-%m-%d"
+EXPORT_COLUMNS = [
+    "loan_id",
+    "member",
+    "title",
+    "start",
+    "due",
+    "returned",
+    "days_late",
+    "fee",
+]
+
 
 def read_csv_rows(filename):
     """Lignes non vides d'un fichier de DATA, sans l'en-tete, decoupees."""
@@ -104,20 +116,28 @@ class Library:
     def find_loan(self, loan_id):
         return find_by_id(self.loans, loan_id)
 
-    def active_loan_count(self, mid):
-        n = 0
-        for x in self.loans:
-            if x["member"] == mid and x["returned"] == "":
-                n = n + 1
-        return n
+    def open_loans(self):
+        """Emprunts pas encore rendus."""
+        return [loan for loan in self.loans if not is_returned(loan)]
 
-    def available_copies(self, bid):
-        bk = self.find_book(bid)
-        n = 0
-        for x in self.loans:
-            if x["book"] == bid and x["returned"] == "":
-                n = n + 1
-        return bk["copies"] - n
+    def overdue_loans(self):
+        """Emprunts en retard, du plus ancien au plus recent."""
+        late_loans = [loan for loan in self.open_loans() if is_overdue(loan)]
+        return sorted(late_loans, key=lambda loan: (loan["due"], loan["id"]))
+
+    def loan_fee(self, loan, end):
+        """Jours de retard et penalite d'un emprunt a la date end."""
+        days = days_late(loan, end)
+        book = self.find_book(loan["book"])
+        member = self.find_member(loan["member"])
+        return days, late_fee(days, book, member)
+
+    def active_loan_count(self, member_id):
+        return sum(loan["member"] == member_id for loan in self.open_loans())
+
+    def available_copies(self, book_id):
+        borrowed = sum(loan["book"] == book_id for loan in self.open_loans())
+        return self.find_book(book_id)["copies"] - borrowed
 
     # emprunter un document
     def borrow(self, mid, bid):
@@ -177,48 +197,44 @@ class Library:
             print("Erreur : membre inconnu")
             return False
 
-    # retour d'un document
-    def return_loan(self, lid):
-        ln = self.find_loan(lid)
-        if ln is None:
+    def return_loan(self, loan_id):
+        """Enregistre le retour d'un emprunt et sa penalite eventuelle."""
+        loan = self.find_loan(loan_id)
+        if loan is None:
             print("Erreur : emprunt inconnu")
             return
-        if ln["returned"] != "":
+        if is_returned(loan):
             print("Erreur : emprunt deja rendu")
             return
-        bk = self.find_book(ln["book"])
-        mb = self.find_member(ln["member"])
-        t = get_today()
-        d = (t - datetime.strptime(ln["due"], "%Y-%m-%d").date()).days
-        d = max(d, 0)
-        f = late_fee(d, bk, mb)
-        ln["returned"] = str(t)
-        ln["fee"] = f
+        today = get_today()
+        days, fee = self.loan_fee(loan, today)
+        loan["returned"] = str(today)
+        loan["fee"] = fee
         self.save()
-        print("Retour enregistre : " + bk["title"] + ". Retard : " + str(d) + " jour(s). Penalite : " + "%.2f" % f + " EUR")
+        title = self.find_book(loan["book"])["title"]
+        print(
+            f"Retour enregistre : {title}. Retard : {days} jour(s). "
+            f"Penalite : {fee:.2f} EUR"
+        )
 
-    # liste des retards + envoi des rappels
     def overdue(self):
-        tmp = []
-        for x in self.loans:
-            if x["returned"] == "":
-                if datetime.strptime(x["due"], "%Y-%m-%d").date() < get_today():
-                    tmp.append(x)
-        if len(tmp) == 0:
+        """Affiche les retards et envoie un rappel a chaque emprunteur."""
+        late_loans = self.overdue_loans()
+        if not late_loans:
             print("Aucun retard.")
             return
-        tmp.sort(key=lambda x: (x["due"], x["id"]))
         total = 0
-        for x in tmp:
-            book = self.find_book(x["book"])
-            member = self.find_member(x["member"])
-            nbj = (get_today() - datetime.strptime(x["due"], "%Y-%m-%d").date()).days
-            p = late_fee(nbj, book, member)
-            total = total + p
-            print(x["id"] + " | " + member["name"] + " | " + book["title"] + " | " + str(nbj) + " jour(s) | " + "%.2f" % p + " EUR")
-            # envoi du mail
-            print("EMAIL -> " + member["email"] + " : Rappel, vous devez rendre '" + book["title"] + "' (retard " + str(nbj) + " jours)")
-        print("Total des penalites en cours : " + "%.2f" % total + " EUR")
+        for loan in late_loans:
+            days, fee = self.loan_fee(loan, get_today())
+            total += fee
+            member = self.find_member(loan["member"])
+            title = self.find_book(loan["book"])["title"]
+            print(
+                f"{loan['id']} | {member['name']} | {title} | "
+                f"{days} jour(s) | {fee:.2f} EUR"
+            )
+            send_reminder(member, title, days)
+        print(f"Total des penalites en cours : {total:.2f} EUR")
 
     def report(self):
         data2 = {}
@@ -278,24 +294,50 @@ class Library:
                 print("  " + str(i + 1) + ". " + x[1] + " (" + str(-x[0]) + ")")
             i = i + 1
 
-    def export(self, fname, sep):
-        f = open(fname, "w")
-        f.write("loan_id" + sep + "member" + sep + "title" + sep + "start" + sep + "due" + sep + "returned" + sep + "days_late" + sep + "fee\n")
-        n = 0
-        for x in self.loans:
-            bk = self.find_book(x["book"])
-            mb = self.find_member(x["member"])
-            if x["returned"] != "":
-                end = datetime.strptime(x["returned"], "%Y-%m-%d").date()
-            else:
-                end = get_today()
-            dl = (end - datetime.strptime(x["due"], "%Y-%m-%d").date()).days
-            dl = max(dl, 0)
-            fee = late_fee(dl, bk, mb)
-            f.write(x["id"] + sep + mb["name"] + sep + bk["title"] + sep + x["start"] + sep + x["due"] + sep + x["returned"] + sep + str(dl) + sep + "%.2f" % fee + "\n")
-            n = n + 1
-        f.close()
-        print("Export termine : " + str(n) + " lignes dans " + fname)
+    def export(self, filename, sep=";"):
+        """Exporte tous les emprunts, avec leur retard et leur penalite."""
+        with open(filename, "w", encoding="utf-8") as f:
+            f.write(sep.join(EXPORT_COLUMNS) + "\n")
+            for loan in self.loans:
+                end = parse_date(loan["returned"]) if is_returned(loan) else get_today()
+                days, fee = self.loan_fee(loan, end)
+                fields = [
+                    loan["id"],
+                    self.find_member(loan["member"])["name"],
+                    self.find_book(loan["book"])["title"],
+                    loan["start"],
+                    loan["due"],
+                    loan["returned"],
+                    str(days),
+                    f"{fee:.2f}",
+                ]
+                f.write(sep.join(fields) + "\n")
+        print(f"Export termine : {len(self.loans)} lignes dans {filename}")
+
+def parse_date(text):
+    return datetime.strptime(text, DATE_FORMAT).date()
+
+
+def is_returned(loan):
+    return loan["returned"] != ""
+
+
+def is_overdue(loan):
+    return not is_returned(loan) and parse_date(loan["due"]) < get_today()
+
+
+def days_late(loan, end):
+    """Jours de retard a la date end (0 si l'emprunt n'est pas en retard)."""
+    return max((end - parse_date(loan["due"])).days, 0)
+
+
+def send_reminder(member, title, days):
+    """Envoi (simule) d'un e-mail de rappel."""
+    print(
+        f"EMAIL -> {member['email']} : Rappel, vous devez rendre "
+        f"'{title}' (retard {days} jours)"
+    )
+
 
 def late_fee(days, book, member):
     """Penalite de retard : reduite selon le membre, plafonnee au prix."""
