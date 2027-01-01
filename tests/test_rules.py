@@ -2,7 +2,7 @@
 
 import pytest
 
-from bibliotech import late_fee
+from rules import late_fee, loan_days, loan_limit
 
 
 @pytest.mark.parametrize(
@@ -29,3 +29,18 @@ def test_late_fee(days_late, kind, member_type, price, expected):
 def test_late_fee_is_rounded_to_the_cent():
     # 3 x 0.2 vaut 0.6000000000000001 en Python : approx ne verrait pas l'oubli
     assert late_fee(3, "magazine", "standard", 20) == 0.6
+
+
+@pytest.mark.parametrize(
+    ("kind", "expected"), [("book", 21), ("dvd", 7), ("magazine", 3), ("vinyle", 21)]
+)
+def test_loan_days(kind, expected):
+    assert loan_days(kind) == expected
+
+
+@pytest.mark.parametrize(
+    ("member_type", "expected"),
+    [("standard", 3), ("student", 5), ("premium", 8), ("autre", 3)],
+)
+def test_loan_limit(member_type, expected):
+    assert loan_limit(member_type) == expected

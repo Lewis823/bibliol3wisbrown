@@ -9,19 +9,12 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
+from rules import late_fee, loan_days, loan_limit
+
 DATA = os.environ.get("BIBLIOTECH_DATA", "data")
 TODAY = None
 DEBUG = False
 
-# Regles metier (voir README.md)
-LOAN_DAYS = {"book": 21, "dvd": 7, "magazine": 3}
-DEFAULT_LOAN_DAYS = 21
-MAX_LOANS = {"standard": 3, "student": 5, "premium": 8}
-DEFAULT_MAX_LOANS = 3
-DAILY_FEE = {"book": 0.5, "dvd": 1.0, "magazine": 0.2}
-DEFAULT_DAILY_FEE = 0.5
-FEE_RATE = {"standard": 1, "student": 0.5, "premium": 0}
-DEFAULT_FEE_RATE = 1
 TOP_BOOKS_COUNT = 3
 
 DATE_FORMAT = "%Y-%m-%d"
@@ -177,7 +170,7 @@ class Library:
             return "membre inactif"
         if self.has_overdue_loan(member["id"]):
             return "emprunts en retard"
-        limit = MAX_LOANS.get(member["type"], DEFAULT_MAX_LOANS)
+        limit = loan_limit(member["type"])
         if self.active_loan_count(member["id"]) >= limit:
             return f"limite d'emprunts atteinte ({limit})"
         if self.is_borrowing(member["id"], book["id"]):
@@ -189,13 +182,12 @@ class Library:
     def create_loan(self, member, book):
         """Cree l'emprunt, l'enregistre et le renvoie."""
         start = get_today()
-        days = LOAN_DAYS.get(book["kind"], DEFAULT_LOAN_DAYS)
         loan = {
             "id": self.next_loan_id(),
             "member": member["id"],
             "book": book["id"],
             "start": str(start),
-            "due": str(start + timedelta(days=days)),
+            "due": str(start + timedelta(days=loan_days(book["kind"]))),
             "returned": "",
             "fee": 0,
         }
@@ -363,15 +355,6 @@ def send_reminder(item):
         f"EMAIL -> {item.member_email} : Rappel, vous devez rendre "
         f"'{item.title}' (retard {item.days_late} jours)"
     )
-
-
-def late_fee(days_late: int, kind: str, member_type: str, price: float) -> float:
-    """Penalite de retard, reduite selon le membre et plafonnee au prix."""
-    if days_late <= 0:
-        return 0.0
-    fee = days_late * DAILY_FEE.get(kind, DEFAULT_DAILY_FEE)
-    fee = fee * FEE_RATE.get(member_type, DEFAULT_FEE_RATE)
-    return round(min(fee, price), 2)
 
 
 def get_today():
