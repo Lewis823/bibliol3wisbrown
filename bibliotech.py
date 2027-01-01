@@ -22,6 +22,50 @@ DEFAULT_FEE_RATE = 1
 TOP_BOOKS_COUNT = 3
 
 
+def read_csv_rows(filename):
+    """Lignes non vides d'un fichier de DATA, sans l'en-tete, decoupees."""
+    with open(os.path.join(DATA, filename), encoding="utf-8") as f:
+        lines = f.readlines()
+    return [line.strip().split(";") for line in lines[1:] if line.strip()]
+
+
+def parse_book(row):
+    return {
+        "id": row[0],
+        "title": row[1],
+        "author": row[2],
+        "kind": row[3],
+        "price": float(row[4]),
+        "copies": int(row[5]),
+    }
+
+
+def parse_member(row):
+    return {
+        "id": row[0],
+        "name": row[1],
+        "email": row[2],
+        "type": row[3],
+        "active": row[4] == "1",
+    }
+
+
+def parse_loan(row):
+    try:
+        fee = float(row[6])
+    except (ValueError, IndexError):
+        fee = 0
+    return {
+        "id": row[0],
+        "member": row[1],
+        "book": row[2],
+        "start": row[3],
+        "due": row[4],
+        "returned": row[5],
+        "fee": fee,
+    }
+
+
 class Library:
 
     def __init__(self):
@@ -30,45 +74,21 @@ class Library:
         self.l = []
         self.load()
 
-    # chargement des donnees
     def load(self):
-        f = open(DATA + "/books.csv")
-        lines = f.readlines()
-        f.close()
-        for line in lines[1:]:
-            if line.strip() == "":
-                continue
-            x = line.strip().split(";")
-            self.b.append({"id": x[0], "title": x[1], "author": x[2], "kind": x[3], "price": float(x[4]), "copies": int(x[5])})
-        f = open(DATA + "/members.csv")
-        lines = f.readlines()
-        f.close()
-        for line in lines[1:]:
-            if line.strip() == "":
-                continue
-            x = line.strip().split(";")
-            self.m.append({"id": x[0], "name": x[1], "email": x[2], "type": x[3], "active": x[4] == "1"})
-        f = open(DATA + "/loans.csv")
-        lines = f.readlines()
-        f.close()
-        for line in lines[1:]:
-            if line.strip() == "":
-                continue
-            x = line.strip().split(";")
-            try:
-                fee = float(x[6])
-            except (ValueError, IndexError):
-                fee = 0
-            self.l.append({"id": x[0], "member": x[1], "book": x[2], "start": x[3], "due": x[4], "returned": x[5], "fee": fee})
+        """Charge les documents, les membres et les emprunts."""
+        self.b = [parse_book(row) for row in read_csv_rows("books.csv")]
+        self.m = [parse_member(row) for row in read_csv_rows("members.csv")]
+        self.l = [parse_loan(row) for row in read_csv_rows("loans.csv")]
         if debug:
             print("chargement ok", len(self.b), len(self.m), len(self.l))
 
     def save(self):
-        f = open(DATA + "/loans.csv", "w")
-        f.write("id;member_id;book_id;start;due;returned;fee\n")
-        for x in self.l:
-            f.write(x["id"] + ";" + x["member"] + ";" + x["book"] + ";" + x["start"] + ";" + x["due"] + ";" + x["returned"] + ";" + "%.2f" % x["fee"] + "\n")
-        f.close()
+        """Reecrit le fichier des emprunts."""
+        with open(os.path.join(DATA, "loans.csv"), "w", encoding="utf-8") as f:
+            f.write("id;member_id;book_id;start;due;returned;fee\n")
+            for x in self.l:
+                fields = [x["id"], x["member"], x["book"], x["start"], x["due"]]
+                f.write(";".join([*fields, x["returned"], f"{x['fee']:.2f}"]) + "\n")
 
     # t = "b" pour livre, "m" pour membre, "l" pour emprunt
     def find(self, t, id):
