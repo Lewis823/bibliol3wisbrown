@@ -23,6 +23,11 @@ DEFAULT_FEE_RATE = 1
 TOP_BOOKS_COUNT = 3
 
 DATE_FORMAT = "%Y-%m-%d"
+
+EXIT_OK = 0
+EXIT_USAGE = 1
+EXIT_REFUSED = 2
+
 EXPORT_COLUMNS = [
     "loan_id",
     "member",
@@ -345,50 +350,56 @@ def get_today():
     return TODAY
 
 
+def cmd_list(lib):
+    for book in lib.books:
+        available = lib.available_copies(book["id"])
+        print(
+            f"{book['id']} | {book['title']} | {book['author']} | {book['kind']} | "
+            f"{available}/{book['copies']} disponible(s)"
+        )
+
+
+def cmd_members(lib):
+    for member in lib.members:
+        status = "actif" if member["active"] else "inactif"
+        count = lib.active_loan_count(member["id"])
+        print(
+            f"{member['id']} | {member['name']} | {member['type']} | {status} | "
+            f"{count} emprunt(s) en cours"
+        )
+
+
+# commande -> (fonction, arguments attendus apres le nom de la commande)
+COMMANDS = {
+    "list": (cmd_list, []),
+    "members": (cmd_members, []),
+    "borrow": (Library.borrow, ["<id_membre>", "<id_document>"]),
+    "return": (Library.return_loan, ["<id_emprunt>"]),
+    "overdue": (Library.overdue, []),
+    "report": (Library.report, []),
+    "export": (Library.export, ["<fichier.csv>"]),
+}
+
+
 def process(args):
-    global TODAY
+    """Execute une commande et renvoie le code de sortie."""
     lib = Library()
-    if len(args) == 0:
-        print("Usage : python bibliotech.py <commande> [arguments] [--today AAAA-MM-JJ]")
-        print("Commandes : list, members, borrow, return, overdue, report, export")
-        return 1
-    cmd = args[0]
-    if cmd == "list":
-        for x in lib.books:
-            n = lib.available_copies(x["id"])
-            print(x["id"] + " | " + x["title"] + " | " + x["author"] + " | " + x["kind"] + " | " + str(n) + "/" + str(x["copies"]) + " disponible(s)")
-    elif cmd == "members":
-        for x in lib.members:
-            if x["active"]:
-                s = "actif"
-            else:
-                s = "inactif"
-            print(x["id"] + " | " + x["name"] + " | " + x["type"] + " | " + s + " | " + str(lib.active_loan_count(x["id"])) + " emprunt(s) en cours")
-    elif cmd == "borrow":
-        if len(args) < 3:
-            print("Usage : borrow <id_membre> <id_document>")
-            return 1
-        r = lib.borrow(args[1], args[2])
-        if not r:
-            return 2
-    elif cmd == "return":
-        if len(args) < 2:
-            print("Usage : return <id_emprunt>")
-            return 1
-        lib.return_loan(args[1])
-    elif cmd == "overdue":
-        lib.overdue()
-    elif cmd == "report":
-        lib.report()
-    elif cmd == "export":
-        if len(args) < 2:
-            print("Usage : export <fichier.csv>")
-            return 1
-        lib.export(args[1], ";")
-    else:
-        print("Commande inconnue : " + cmd)
-        return 1
-    return 0
+    if not args:
+        print(
+            "Usage : python bibliotech.py <commande> [arguments] [--today AAAA-MM-JJ]"
+        )
+        print("Commandes : " + ", ".join(COMMANDS))
+        return EXIT_USAGE
+    name, params = args[0], args[1:]
+    if name not in COMMANDS:
+        print(f"Commande inconnue : {name}")
+        return EXIT_USAGE
+    command, expected = COMMANDS[name]
+    if len(params) < len(expected):
+        print(f"Usage : {name} {' '.join(expected)}")
+        return EXIT_USAGE
+    accepted = command(lib, *params[: len(expected)])
+    return EXIT_REFUSED if accepted is False else EXIT_OK
 
 
 if __name__ == "__main__":
