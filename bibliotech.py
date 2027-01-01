@@ -1,6 +1,7 @@
-# BiblioTech v1.3
-# gestion de la bibliotheque municipale
-# auteur : stagiaire 2019, modifie par plusieurs personnes depuis
+"""BiblioTech : gestion en ligne de commande d'une bibliotheque municipale.
+
+Commandes et regles metier : voir README.md.
+"""
 
 import os
 import sys
@@ -90,7 +91,6 @@ def find_by_id(items, item_id):
 
 
 class Library:
-
     def __init__(self):
         self.books = []
         self.members = []
@@ -309,6 +309,7 @@ class Library:
                 f.write(sep.join(fields) + "\n")
         print(f"Export termine : {len(self.loans)} lignes dans {filename}")
 
+
 def parse_date(text):
     return datetime.strptime(text, DATE_FORMAT).date()
 
@@ -344,10 +345,8 @@ def late_fee(days, book, member):
 
 
 def get_today():
-    global TODAY
-    if TODAY is None:
-        return date.today()
-    return TODAY
+    """Date du jour, ou date simulee avec --today."""
+    return date.today() if TODAY is None else TODAY
 
 
 def cmd_list(lib):
@@ -402,13 +401,19 @@ def process(args):
     return EXIT_REFUSED if accepted is False else EXIT_OK
 
 
-if __name__ == "__main__":
-    a = sys.argv[1:]
-    if "--today" in a:
-        i = a.index("--today")
-        TODAY = datetime.strptime(a[i + 1], "%Y-%m-%d").date()
-        a = a[:i] + a[i + 2:]
-    if "--debug" in a:
+def main(argv):
+    """Lit les options --today et --debug, puis execute la commande."""
+    global TODAY, DEBUG
+    args = list(argv)
+    if "--today" in args:
+        i = args.index("--today")
+        TODAY = parse_date(args[i + 1])
+        del args[i : i + 2]
+    if "--debug" in args:
         DEBUG = True
-        a.remove("--debug")
-    sys.exit(process(a))
+        args.remove("--debug")
+    return process(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
