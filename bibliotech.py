@@ -136,7 +136,7 @@ class Library:
         days = days_late(loan, end)
         book = self.find_book(loan["book"])
         member = self.find_member(loan["member"])
-        return days, late_fee(days, book, member)
+        return days, late_fee(days, book["kind"], member["type"], book["price"])
 
     def active_loan_count(self, member_id):
         return sum(loan["member"] == member_id for loan in self.open_loans())
@@ -335,13 +335,13 @@ def send_reminder(member, title, days):
     )
 
 
-def late_fee(days, book, member):
-    """Penalite de retard : reduite selon le membre, plafonnee au prix."""
-    if days <= 0:
-        return 0
-    fee = days * DAILY_FEE.get(book["kind"], DEFAULT_DAILY_FEE)
-    fee = fee * FEE_RATE.get(member["type"], DEFAULT_FEE_RATE)
-    return round(min(fee, book["price"]), 2)
+def late_fee(days_late: int, kind: str, member_type: str, price: float) -> float:
+    """Penalite de retard, reduite selon le membre et plafonnee au prix."""
+    if days_late <= 0:
+        return 0.0
+    fee = days_late * DAILY_FEE.get(kind, DEFAULT_DAILY_FEE)
+    fee = fee * FEE_RATE.get(member_type, DEFAULT_FEE_RATE)
+    return round(min(fee, price), 2)
 
 
 def get_today():
