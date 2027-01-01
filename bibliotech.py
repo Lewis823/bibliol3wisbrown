@@ -6,6 +6,7 @@ Commandes et regles metier : voir README.md.
 import os
 import sys
 from collections import Counter
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 DATA = os.environ.get("BIBLIOTECH_DATA", "data")
@@ -39,6 +40,18 @@ EXPORT_COLUMNS = [
     "days_late",
     "fee",
 ]
+
+
+@dataclass(frozen=True)
+class OverdueLoan:
+    """Un emprunt en retard, pret a etre affiche ou rappele."""
+
+    loan_id: str
+    member_name: str
+    member_email: str
+    title: str
+    days_late: int
+    fee: float
 
 
 def read_csv_rows(filename):
@@ -231,24 +244,25 @@ class Library:
             f"Penalite : {fee:.2f} EUR"
         )
 
+    def find_overdue_loans(self):
+        """Retards prets a etre affiches ou rappeles, sans rien afficher."""
+        return [self.describe_overdue(loan) for loan in self.overdue_loans()]
+
+    def describe_overdue(self, loan):
+        days, fee = self.loan_fee(loan, get_today())
+        member = self.find_member(loan["member"])
+        return OverdueLoan(
+            loan_id=loan["id"],
+            member_name=member["name"],
+            member_email=member["email"],
+            title=self.find_book(loan["book"])["title"],
+            days_late=days,
+            fee=fee,
+        )
+
     def overdue(self):
         """Affiche les retards et envoie un rappel a chaque emprunteur."""
-        late_loans = self.overdue_loans()
-        if not late_loans:
-            print("Aucun retard.")
-            return
-        total = 0
-        for loan in late_loans:
-            days, fee = self.loan_fee(loan, get_today())
-            total += fee
-            member = self.find_member(loan["member"])
-            title = self.find_book(loan["book"])["title"]
-            print(
-                f"{loan['id']} | {member['name']} | {title} | "
-                f"{days} jour(s) | {fee:.2f} EUR"
-            )
-            send_reminder(member, title, days)
-        print(f"Total des penalites en cours : {total:.2f} EUR")
+        print_overdue_loans(self.find_overdue_loans())
 
     def report(self):
         """Affiche le rapport d'activite."""
@@ -328,11 +342,26 @@ def days_late(loan, end):
     return max((end - parse_date(loan["due"])).days, 0)
 
 
-def send_reminder(member, title, days):
+def print_overdue_loans(late_loans):
+    """Affiche les retards, envoie les rappels et donne le total."""
+    if not late_loans:
+        print("Aucun retard.")
+        return
+    for item in late_loans:
+        print(
+            f"{item.loan_id} | {item.member_name} | {item.title} | "
+            f"{item.days_late} jour(s) | {item.fee:.2f} EUR"
+        )
+        send_reminder(item)
+    total = sum(item.fee for item in late_loans)
+    print(f"Total des penalites en cours : {total:.2f} EUR")
+
+
+def send_reminder(item):
     """Envoi (simule) d'un e-mail de rappel."""
     print(
-        f"EMAIL -> {member['email']} : Rappel, vous devez rendre "
-        f"'{title}' (retard {days} jours)"
+        f"EMAIL -> {item.member_email} : Rappel, vous devez rendre "
+        f"'{item.title}' (retard {item.days_late} jours)"
     )
 
 
