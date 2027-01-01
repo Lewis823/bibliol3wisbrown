@@ -310,7 +310,8 @@ class Library:
         print(f"Export termine : {len(self.loans)} lignes dans {filename}")
 
 
-def parse_date(text):
+def parse_date(text: str) -> date:
+    """Convertit un texte AAAA-MM-JJ en date ; ValueError s'il est invalide."""
     return datetime.strptime(text, DATE_FORMAT).date()
 
 
